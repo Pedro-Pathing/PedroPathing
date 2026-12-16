@@ -112,10 +112,10 @@ public class ForesightPowerAllocator {
                 fieldRelativeDrivePower.rotate(-state.pose().heading());
 
         double forward =
-                Control.clampBrakingPower(robotFrameDrivePower.x(), state.twist().vx, config.maxBrakingPower.get());
+                Control.clampBrakingPower(robotFrameDrivePower.x(), state.twist().vx, config.maxBrakingPower.get(), config.minimumVelocityToClampBrakingPower.get());
 
         double strafe =
-                Control.clampBrakingPower(robotFrameDrivePower.y(), state.twist().vy, config.maxBrakingPower.get());
+                Control.clampBrakingPower(robotFrameDrivePower.y(), state.twist().vy, config.maxBrakingPower.get(), config.minimumVelocityToClampBrakingPower.get());
 
         return new DrivePowers(forward, strafe, headingPower);
     }

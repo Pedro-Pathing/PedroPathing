@@ -52,6 +52,19 @@ public class Control {
     }
 
     /**
+     * Clamps the braking power to a maximum value when it is in the opposite direction of motion and velocity is greater than minimumClampThreshold. This prevents burnouts and low voltage spikes.
+     *
+     * @param maxBrakingPower   positive
+     * @param minimumClampThreshold the minimum velocity that can clamp braking power
+     */
+    public static double clampBrakingPower(double power, double velocity, double maxBrakingPower, double minimumClampThreshold) {
+        if (Math.signum(velocity) * power >= 0 || Math.abs(velocity) <= minimumClampThreshold) {
+            return power;
+        }
+        return Math.copySign(Math.min(Math.abs(power), maxBrakingPower), power);
+    }
+
+    /**
      * Scales all values proportionally so none exceed a magnitude of 1.0
      */
     public static void desaturate(double[] powers) {

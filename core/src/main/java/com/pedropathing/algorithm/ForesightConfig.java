@@ -38,6 +38,11 @@ public final class ForesightConfig {
     public final ConfigVar<Double> maxBrakingPower = ConfigVar.of(0.2, positive());
 
     /**
+     * The minimum velocity of the robot to apply clamping when the supplied power opposes the direction of motion. Default is 15.
+     */
+    public final ConfigVar<Double> minimumVelocityToClampBrakingPower = ConfigVar.of(15.0, nonnegative());
+
+    /**
      * Limits how fast the robot can speed up in unit/s^2.
      */
     public final ConfigVar<Double> maxAccelerationConstraint = ConfigVar.of(Constraint.NONE, positive());
