@@ -40,5 +40,15 @@ public interface Algorithm {
 
     boolean isBusy();
 
+    /** True only when the last settling phase ended because its time limit expired. */
+    default boolean timedOut() {
+        return false;
+    }
+
+    /** Custom algorithms can opt into verified endpoint diagnostics. */
+    default boolean settled() {
+        return false;
+    }
+
     Map<String, Object> debug();
 }
