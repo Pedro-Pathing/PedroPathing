@@ -79,7 +79,15 @@ public interface Controller {
      * Returns a Controller that provides a constant output in the direction of the error.
      */
     static Controller staticFeedforward(double kS) {
-        return (target, error) -> kS * Math.signum(error);
+        return staticFeedforward(() -> kS);
+    }
+
+    static Controller staticFeedforward(Supplier<Double> kS, Supplier<Double> deadZone) {
+        return (target, error) -> Math.abs(error) > deadZone.get() ? kS.get() * Math.signum(error) : 0;
+    }
+
+    static Controller staticFeedforward(double kS, double deadZone) {
+        return (target, error) -> Math.abs(error) > deadZone ? kS * Math.signum(error) : 0;
     }
 
     /**
@@ -93,7 +101,7 @@ public interface Controller {
      * Returns a Controller that provides a constant output in the direction of the target.
      */
     static Controller staticTargetFeedforward(double kS) {
-        return (target, error) -> kS * Math.signum(target);
+        return staticTargetFeedforward(() -> kS);
     }
 
     /**
@@ -107,7 +115,7 @@ public interface Controller {
      * Provide a constant output proportional to the target.
      */
     static Controller proportionalFeedforward(double kV) {
-        return (target, error) -> kV * target;
+        return proportionalFeedforward(() -> kV);
     }
 
     /**
@@ -121,8 +129,9 @@ public interface Controller {
      * Provide a constant output proportional to the error.
      */
     static Controller proportional(double kP) {
-        return (target, error) -> kP * error;
+        return proportional(() -> kP);
     }
+
 
     /**
      * A controller that keeps track of time between updates.
@@ -130,7 +139,7 @@ public interface Controller {
      */
     class TimedController implements Controller {
         double previousTime;
-        double dt;
+        protected double dt;
 
         @Override
         public double calculate(double target, double error) {
