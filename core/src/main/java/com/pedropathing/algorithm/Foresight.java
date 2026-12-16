@@ -35,6 +35,9 @@ public class Foresight implements Algorithm {
     private double headingError, translationalError, targetVelocity;
     private boolean busy = false;
     private boolean isBraking = false;
+
+    private double rampVelocity = 0.0;
+    private boolean hasMeasuredInitialVelocity = false;
     private final Vector2D naturalDeceleration;
     private PathTracker tracker;
     private MotionState currentState;
@@ -305,6 +308,8 @@ public class Foresight implements Algorithm {
 
         if (!isBraking)
             return coast(tangentialVel, deltaTime, maxAchievableVelocity, state, curve, angleToTangent, drivetrain);
+
+        rampVelocity = Math.max(0, targetVelocity);
         return config.brake.get().calculate(targetVelocity, 0);
     }
 
@@ -337,8 +342,14 @@ public class Foresight implements Algorithm {
         if (maxVelocityConstraint != ForesightConfig.Constraint.NONE)
             targetVel = Math.min(targetVel, maxVelocityConstraint);
 
+        // Seed from measured speed once, so speed carries across segment changes.
+        if (!hasMeasuredInitialVelocity) {
+            rampVelocity = Math.max(0, tangentialVel);
+            hasMeasuredInitialVelocity = true;
+        }
+
         if (maxAccelerationConstraint != ForesightConfig.Constraint.NONE)
-            targetVel = Math.min(targetVel, tangentialVel + maxAccelerationConstraint * deltaTime);
+            targetVel = Math.min(targetVel, rampVelocity + maxAccelerationConstraint * deltaTime);
 
         double feedforwardVelocity = targetVel;
 
@@ -362,11 +373,13 @@ public class Foresight implements Algorithm {
 
         if (targetVel >= maxAchievableVelocity) {
             targetVelocity = maxAchievableVelocity;
+            rampVelocity = targetVelocity;
             return 1;
         }
 
         double error = Math.max(0, targetVel);
         targetVelocity = targetVel;
+        rampVelocity = error;
         return Math.max(config.coast.get().calculate(feedforwardVelocity, error), 0);
     }
 
@@ -476,6 +489,7 @@ public class Foresight implements Algorithm {
         coastClosestT = 0.0;
         tracker = null;
         isBraking = false;
+        hasMeasuredInitialVelocity = false;
         config.forwardTranslational.get().reset();
         config.strafeTranslational.get().reset();
         config.headingFeedback.get().reset();
