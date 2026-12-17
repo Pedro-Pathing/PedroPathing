@@ -73,7 +73,7 @@ public class ManualDrive {
                 Angle.normalizeSigned(targetHeading - follower.pose().heading());
         double error = Angle.normalizeSigned(headingError - brakeDist);
         double power = headingFeedback.calculate(0, error) * strength;
-        power = Control.clampBrakingPower(power, angularVel, 0.3, 15);
+        power = Control.clampBrakingPower(power, angularVel, 0.3);
         return new DrivePowers(powers.forward(), powers.strafe(), power);
     }
 

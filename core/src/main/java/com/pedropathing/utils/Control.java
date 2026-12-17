@@ -40,28 +40,20 @@ public class Control {
 
     /**
      * Clamps the braking power to a maximum value when it is in the opposite direction of motion. This prevents burnouts and low voltage spikes.
-     *
-     * @param directionOfMotion +1 or -1
-     * @param maxBrakingPower   positive
      */
-    public static double clampBrakingPower(double power, double directionOfMotion, double maxBrakingPower) {
-        if (directionOfMotion * power >= 0) {
+    public static double clampBrakingPower(double power, double velocity, double maxBrakingPower, double freeSpeed, double brakingPowerScale) {
+        if (velocity * power >= 0 || freeSpeed <= 0 || brakingPowerScale <= 0) {
             return power;
         }
-        return Math.copySign(Math.min(Math.abs(power), maxBrakingPower), power);
+        double limit = Math.max(maxBrakingPower, 1 - 3 * Math.abs(velocity) / (freeSpeed * brakingPowerScale));
+        return Math.copySign(Math.min(Math.abs(power), limit), power);
     }
 
     /**
-     * Clamps the braking power to a maximum value when it is in the opposite direction of motion and velocity is greater than minimumClampThreshold. This prevents burnouts and low voltage spikes.
-     *
-     * @param maxBrakingPower   positive
-     * @param minimumClampThreshold the minimum velocity that can clamp braking power
+     * Clamps the braking power to a maximum value when it is in the opposite direction of motion. This prevents burnouts and low voltage spikes.
      */
-    public static double clampBrakingPower(double power, double velocity, double maxBrakingPower, double minimumClampThreshold) {
-        if (Math.signum(velocity) * power >= 0 || Math.abs(velocity) <= minimumClampThreshold) {
-            return power;
-        }
-        return Math.copySign(Math.min(Math.abs(power), maxBrakingPower), power);
+    public static double clampBrakingPower(double power, double velocity, double maxBrakingPower) {
+        return clampBrakingPower(power, velocity, maxBrakingPower, Double.POSITIVE_INFINITY, 1);
     }
 
     /**
