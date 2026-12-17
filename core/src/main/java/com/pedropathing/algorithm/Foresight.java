@@ -114,8 +114,8 @@ public class Foresight implements Algorithm {
         double currentHeadingError =
                 normalizeSigned(targetHeading - state.pose().heading());
 
-        double totalHeadingPower = config.headingFeedback.get().calculate(0, headingError);
-        double headingFeedbackPower = config.headingFeedback.get().calculate(0, currentHeadingError);
+        double totalHeadingPower = config.headingFeedback.get().calculate(headingError);
+        double headingFeedbackPower = config.headingFeedback.get().calculate(currentHeadingError);
         double headingFeedforwardPower;
 
         if (Math.abs(totalHeadingPower) <= 1e-3) {
@@ -131,7 +131,7 @@ public class Foresight implements Algorithm {
             headingFeedforwardPower = totalHeadingPower - headingFeedbackPower;
         }
 
-        headingFeedforwardPower += config.headingStaticFF.get().calculate(0, turnDirection(headingError));
+        headingFeedforwardPower += config.headingStaticFF.get().calculate(turnDirection(headingError));
 
         Vector2D drive = projectedTangent.times(drive(
                 isBraking && config.brakeAtEnd.get(),
@@ -289,8 +289,8 @@ public class Foresight implements Algorithm {
         double headingError = normalizeSigned(targetHeading - currentHeading);
         return Pair.of(
                 headingError,
-                config.headingFeedback.get().calculate(0, headingError)
-                        + (config.headingStaticFF.get().calculate(0, turnDirection(headingError))));
+                config.headingFeedback.get().calculate(headingError)
+                        + (config.headingStaticFF.get().calculate(turnDirection(headingError))));
     }
 
     public double drive(
@@ -393,8 +393,8 @@ public class Foresight implements Algorithm {
         return Pair.of(
                 translationalError,
                 Vector2D.cartesian(
-                                config.forwardTranslational.get().calculate(0, bodyFrameError.x()),
-                                config.strafeTranslational.get().calculate(0, bodyFrameError.y()))
+                                config.forwardTranslational.get().calculate(bodyFrameError.x()),
+                                config.strafeTranslational.get().calculate(bodyFrameError.y()))
                         .projectOnto(bodyFrameError)
                         .toWorldFrame(currentPose.heading()));
     }

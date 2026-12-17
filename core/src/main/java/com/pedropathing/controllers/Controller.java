@@ -12,8 +12,12 @@ public interface Controller {
 
     Controller zero = (t, e) -> 0;
 
-    default double calculate(double target, double error, double derivative) {
+    default double calculate(double target, double error, double velocity) {
         return calculate(target, error);
+    }
+
+    default double calculate(double error) {
+        return calculate(0, error);
     }
 
     default void reset() {}
@@ -23,6 +27,13 @@ public interface Controller {
      */
     static PIDController pid(double kP, double kI, double kD) {
         return new PIDController(kP, kI, kD);
+    }
+
+    /**
+     * Returns a velocity controller gains kP, kV, and kS.
+     */
+    static VelocityController pvs(double kP, double kV, double kS) {
+        return new VelocityController(kP, kV, kS);
     }
 
     /**
@@ -49,11 +60,11 @@ public interface Controller {
             }
 
             @Override
-            public double calculate(double target, double error, double derivative) {
+            public double calculate(double target, double error, double velocity) {
                 double output = 0;
 
                 for (Controller controller : controllers) {
-                    output += controller.calculate(target, error, derivative);
+                    output += controller.calculate(target, error, velocity);
                 }
 
                 return output;
@@ -129,17 +140,22 @@ public interface Controller {
      * This is useful for controllers that need to know the time between updates.
      */
     class TimedController implements Controller {
-        double previousTime;
-        double dt;
+        private long previousTime;
+        protected double dt;
 
         @Override
         public double calculate(double target, double error) {
+            long now = System.nanoTime();
+
             if (previousTime == 0) {
-                previousTime = System.nanoTime();
+                previousTime = now;
+                dt = 0;
                 return 0;
             }
-            dt = (System.nanoTime() - previousTime) * 1e-9;
-            previousTime = System.nanoTime();
+
+            dt = (now - previousTime) * 1e-9;
+            previousTime = now;
+
             return 0;
         }
 
@@ -206,33 +222,32 @@ public interface Controller {
      */
     static Controller derivative(Supplier<Double> kD) {
         return new TimedController() {
-            double prevError = 0;
-            boolean firstUpdate = true;
+            private double previousError;
 
             @Override
             public double calculate(double target, double error) {
                 super.calculate(target, error);
 
-                if (dt < 1e-3 || firstUpdate) {
-                    firstUpdate = false;
-                    prevError = error;
+                if (dt <= 1e-4) {
+                    previousError = error;
                     return 0;
                 }
-                double output = kD.get() * (error - prevError) / dt;
-                prevError = error;
+
+                double output = kD.get() * (error - previousError) / dt;
+                previousError = error;
+
                 return output;
             }
 
             @Override
-            public double calculate(double target, double error, double derivative) {
-                return kD.get() * -derivative;
+            public double calculate(double target, double error, double velocity) {
+                return -kD.get() * velocity;
             }
 
             @Override
             public void reset() {
                 super.reset();
-                prevError = 0;
-                firstUpdate = true;
+                previousError = 0;
             }
         };
     }
@@ -248,9 +263,9 @@ public interface Controller {
             }
 
             @Override
-            public double calculate(double target, double error, double derivative) {
-                return Controller.this.calculate(target, error, derivative)
-                        + other.calculate(target, error, derivative);
+            public double calculate(double target, double error, double velocity) {
+                return Controller.this.calculate(target, error, velocity)
+                        + other.calculate(target, error, velocity);
             }
 
             @Override
@@ -272,9 +287,9 @@ public interface Controller {
             }
 
             @Override
-            public double calculate(double target, double error, double derivative) {
-                return Controller.this.calculate(target, error, derivative)
-                        - other.calculate(target, error, derivative);
+            public double calculate(double target, double error, double velocity) {
+                return Controller.this.calculate(target, error, velocity)
+                        - other.calculate(target, error, velocity);
             }
 
             @Override
@@ -296,8 +311,8 @@ public interface Controller {
             }
 
             @Override
-            public double calculate(double target, double error, double derivative) {
-                return Controller.this.calculate(target, error, derivative) * scalar;
+            public double calculate(double target, double error, double velocity) {
+                return Controller.this.calculate(target, error, velocity) * scalar;
             }
 
             @Override
