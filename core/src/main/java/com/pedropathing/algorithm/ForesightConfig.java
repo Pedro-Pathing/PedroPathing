@@ -33,9 +33,14 @@ public final class ForesightConfig {
     public final ConfigVar<Double> holdPointHeadingScaling = ConfigVar.of(0.35, nonnegative());
 
     /**
-     * The maximum amount of power the robot can apply in the opposite direction of momentum. Default is 0.2. Too high of a value might burn out the control hub and too low of a value might not be able to stop quickly after back-emf is overcome.
+     * The maximum amount of power the robot can apply in the opposite direction of momentum at high speeds. Default is 0.2. Too high of a value might burn out the control hub and too low of a value might not be able to stop quickly after back-emf is overcome.
      */
     public final ConfigVar<Double> maxBrakingPower = ConfigVar.of(0.2, positive());
+
+    /**
+     * How fast it allows more braking power. Increasing gives more braking power to higher velocity, decreasing limits braking power faster.
+     */
+    public final ConfigVar<Double> brakingPowerScale = ConfigVar.of(1.0, positive());
 
     /**
      * Limits how fast the robot can speed up in unit/s^2.
@@ -77,7 +82,7 @@ public final class ForesightConfig {
     /** The velocity the robot coasts down to before it starts braking. Does nothing if max deceleration is infinity or not set. */
     public final ConfigVar<Double> coastDownToVelocity = ConfigVar.of(0.0, nonnegative());
 
-    /** The tolerance where it starts prioritizing heading feedback correction over drive. */
+    /** The tolerance (in radians) where it starts prioritizing heading feedback correction over drive. */
     public final ConfigVar<Double> headingDeviationTolerance = ConfigVar.of(Math.toRadians(11.25), nonnegative());
 
     /** The tolerance where it starts prioritizing translational correction over drive. */
@@ -113,6 +118,11 @@ public final class ForesightConfig {
      * Maximum achievable speed that the robot can move laterally, in units per second.
      */
     public final ConfigVar<Double> maxAchievableStrafeVelocity = ConfigVar.required(positive());
+
+    /**
+     * Maximum achievable speed that the robot can turn, in radians per second.
+     */
+    public final ConfigVar<Double> maxAchievableHeadingVelocity = ConfigVar.of(5.0, positive());
 
     /**
      * Maximum achievable magnitude that the robot can decelerate forward/backward at, in units per second^2.
