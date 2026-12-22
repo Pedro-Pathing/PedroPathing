@@ -10,10 +10,22 @@ import com.pedropathing.math.Twist;
 import com.pedropathing.math.Vector;
 import com.pedropathing.math.Velocity;
 import com.pedropathing.utils.Angle;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.NavigableMap;
 import java.util.TreeMap;
 
 public class FusionLocalizer implements Localizer {
+    private static class Measurement {
+        final Pose pose;
+        final Matrix R;
+
+        Measurement(Pose pose, Matrix R) {
+            this.pose = pose;
+            this.R = R;
+        }
+    }
+
     private static class KalmanState {
         Pose pose;
         Velocity velocity;
@@ -21,6 +33,7 @@ public class FusionLocalizer implements Localizer {
         Matrix covariance;
         Pose remainderTransform;
         Long upperKey;
+        List<Measurement> measurements = new ArrayList<>();
 
         public KalmanState(Pose pose, Velocity velocity, Pose relativeTransform, Matrix covariance) {
             this.pose = pose;
@@ -65,8 +78,9 @@ public class FusionLocalizer implements Localizer {
                 Math.max(measurementVariance.x(), EPSILON),
                 Math.max(measurementVariance.y(), EPSILON),
                 Math.max(measurementVariance.heading(), EPSILON));
+        if (bufferSize < 2) throw new IllegalArgumentException("bufferSize must be at least 2");
         this.bufferSize = bufferSize;
-        history.put(0L, new KalmanState(Pose.zero(), Velocity.zero(), currentRawPose, P));
+        history.put(System.nanoTime(), new KalmanState(Pose.zero(), Velocity.zero(), currentRawPose, P));
     }
 
     @Override
@@ -87,59 +101,59 @@ public class FusionLocalizer implements Localizer {
 
         // Update the pose estimate based on dead reckoning pose transformation
         Pose rawPose = deadReckoning.pose();
+        if (currentRawPose == null) currentRawPose = rawPose;
         currentRelativeTransform = currentRawPose.invert().compose(rawPose);
 
         // Update Kalman states
-        P = updateCovariance(P, motionState.pose(), currentVelocity, dt);
         Pose currentPosition = motionState.pose().compose(currentRelativeTransform);
+        P = updateCovariance(P, motionState.pose(), currentPosition, currentVelocity, dt);
         currentRawPose = rawPose;
         motionState = MotionState.ofVelocity(currentPosition, currentVelocity);
 
         history.put(now, new KalmanState(currentPosition, currentVelocity, currentRelativeTransform, P));
-        if (history.size() > bufferSize) history.pollFirstEntry();
+        while (history.size() > bufferSize && history.size() > 1) history.pollFirstEntry();
     }
 
     @Override
     public void reset() {
         deadReckoning.reset();
+        currentRawPose = null;
     }
 
     /**
-     * Consider the system xₖ₊₁ = xₖ + (f(xₖ, uₖ) + wₖ) * Δt.
+     * Propagates the covariance of the additive world-frame error e = (δx, δy, δθ) across one odometry step.
      * <p>
-     * wₖ is the noise in the system caused by sensor uncertainty, a zero-mean random vector with covariance Q.
-     * <p>
-     * The Kalman Filter update step is given by:
+     * The mean moves by a body-frame transform u = (t, Δθ): p' = p + R(θ)t, θ' = θ + Δθ. Differentiating with
+     * respect to (p, θ) gives
      * <pre>
-     *     Pₖ₊₁ = F * Pₖ * Fᵀ + G * Q * Gᵀ
+     *         [ 1  0  -(y' - y) ]
+     *     F = [ 0  1    x' - x  ]
+     *         [ 0  0      1     ]
      * </pre>
-     * Here F and G represent the State Transition Matrix and Control-to-State Matrix respectively.
+     * since ∂(R(θ)t)/∂θ is the world displacement p' - p rotated by +90°. This is exact for any step size and
+     * depends only on the endpoints, so F(a→c) = F(b→c) F(a→b) and splitting a step at a measurement is consistent.
      * <p>
-     * The State Transition Matrix F is given by I + ∂f/∂x.
-     * We computed our twist integration using a first-order forward-Euler approximation.
-     * Therefore, f only depends on the twist, not on x, so ∂f/∂x = 0 and F = I.
-     * <p>
-     * The Control-to-State Matrix G is given by ∂xₖ₊₁ / ∂wₖ.
-     * Here this is simply I * Δt.
-     * <p>
-     * The Kalman update is Pₖ₊₁ = F * Pₖ * Fᵀ + G * Q * Gᵀ.
-     * With F = I and G = I * Δt, we get Pₖ₊₁ = Q * Δt².
+     * P' = F P Fᵀ + R(θ) diag(|twist| Δt ∘ q) R(θ)ᵀ, i.e. process variance grows linearly with distance travelled.
      *
+     * @param from the pose estimate at the start of the step
+     * @param to the pose estimate at the end of the step
      * @param dt the time step Δt in seconds
      */
-    private Matrix updateCovariance(Matrix P, Pose pose, Velocity velocity, double dt) {
-        Twist twist = velocity.toTwist(pose.heading());
+    private Matrix updateCovariance(Matrix P, Pose from, Pose to, Velocity velocity, double dt) {
+        Matrix F = new Matrix(new double[][] {
+                {1, 0, -(to.y() - from.y())},
+                {0, 1, to.x() - from.x()},
+                {0, 0, 1}
+        });
+
+        Twist twist = velocity.toTwist(from.heading());
         Vector dist = twist.toVector().abs().times(dt);
         Vector Q_diag = new Vector(Q.getDiagonal());
         Matrix bodyQ = Matrix.diag(dist.hadamard(Q_diag));
-        Matrix rotation = Matrix.rotationTransform(pose.heading());
+        Matrix rotation = Matrix.rotationTransform(from.heading());
         Matrix worldQ = rotation.times(bodyQ).times(rotation.transpose());
-        P = P.plus(worldQ).clampDiagonals(EPSILON);
-        return P;
-    }
 
-    private KalmanState getKalmanState() {
-        return new KalmanState(motionState.pose(), motionState.velocity(), currentRelativeTransform, P);
+        return F.times(P).times(F.transpose()).plus(worldQ).clampDiagonals(EPSILON);
     }
 
     /**
@@ -158,95 +172,85 @@ public class FusionLocalizer implements Localizer {
      * @param measurementVariance the variance for this specific measurement (x, y, heading), or null to use the default
      */
     public void addMeasurement(Pose measuredPose, long timestamp, Pose measurementVariance) {
+        boolean measX = !Double.isNaN(measuredPose.x());
+        boolean measY = !Double.isNaN(measuredPose.y());
+        boolean measH = !Double.isNaN(measuredPose.heading());
+        if (!measX && !measY && !measH) return;
+
         Matrix measurementR = measurementVariance == null
                 ? R
-                : Matrix.diag(measurementVariance.x(), measurementVariance.y(), measurementVariance.heading())
-                        .clampDiagonals(EPSILON);
+                : Matrix.diag(
+                        measX ? measurementVariance.x() : 1,
+                        measY ? measurementVariance.y() : 1,
+                        measH ? measurementVariance.heading() : 1)
+                .clampDiagonals(EPSILON);
 
         // Reject if timestamp is outside our poseHistory time window
         if (history.isEmpty() || timestamp < history.firstKey() || timestamp > history.lastKey()) return;
 
-        KalmanState interpolatedData = interpolate(timestamp);
-        if (interpolatedData == null) interpolatedData = getKalmanState();
-        Pose pastPose = interpolatedData.pose;
-
-        if (pastPose == null) pastPose = pose();
-
-        // Measurement residual y = z - x
-        boolean measX = !Double.isNaN(measuredPose.x());
-        boolean measY = !Double.isNaN(measuredPose.y());
-        boolean measH = !Double.isNaN(measuredPose.heading());
-
-        Vector innovation = new Vector(
-                measX ? measuredPose.x() - pastPose.x() : 0,
-                measY ? measuredPose.y() - pastPose.y() : 0,
-                measH ? Angle.normalizeSigned(measuredPose.heading() - pastPose.heading()) : 0);
-        // Measurement mask M
-        Matrix M = Matrix.diag(measX ? 1 : 0, measY ? 1 : 0, measH ? 1 : 0);
-
-        // Covariance at measurement time
-        Matrix Pm = interpolatedData.covariance;
-
-        // Innovation covariance S = P + R
-        Matrix S = Pm.plus(measurementR);
-
-        // Apply gain K = P * (P + R)^(-1)
-        Matrix S_inv = S.invert();
-        if (S_inv == null) return;
-        Matrix K = Pm.times(S_inv);
-
-        if (interpolatedData.upperKey != null) {
-            KalmanState upperEntry = history.get(interpolatedData.upperKey);
-            history.put(
-                    interpolatedData.upperKey,
-                    new KalmanState(
-                            upperEntry.pose,
-                            upperEntry.velocity,
-                            interpolatedData.remainderTransform,
-                            upperEntry.covariance));
+        KalmanState past = interpolate(timestamp);
+        if (past.upperKey != null) {
+            history.get(past.upperKey).relativeTransform = past.remainderTransform;
+            history.put(timestamp, past);
         }
+        Measurement measurement = new Measurement(measuredPose, measurementR);
+        correct(past, measurement);
+        past.measurements.add(measurement);
 
-        // Apply mask
-        K = M.times(K);
-        innovation = M.times(innovation);
-
-        // State update
-        Vector Ky = K.times(innovation);
-        Pose updatedPast = new Pose(
-                pastPose.x() + Ky.get(0), pastPose.y() + Ky.get(1), Angle.normalize(pastPose.heading() + Ky.get(2)));
-
-        // Joseph-form covariance update
-        Matrix I = Matrix.identity(3);
-        Matrix IK = I.minus(K);
-        Matrix cov = IK.times(Pm)
-                .times(IK.transpose())
-                .plus(K.times(measurementR).times(K.transpose()))
-                .clampDiagonals(EPSILON);
-        history.put(
-                timestamp,
-                new KalmanState(updatedPast, interpolatedData.velocity, interpolatedData.relativeTransform, cov));
-
-        // Forward propagate pose + covariance
         long prevTime = timestamp;
-        Pose prevPose = updatedPast;
-
+        KalmanState prev = past;
         for (NavigableMap.Entry<Long, KalmanState> entry :
                 history.tailMap(timestamp, false).entrySet()) {
-            long t = entry.getKey();
-            Velocity velocity = entry.getValue().velocity;
-            if (velocity == null) velocity = velocity();
-
-            double dt = (t - prevTime) / 1e9;
-
-            Pose relativeTransform = entry.getValue().relativeTransform;
-            cov = updateCovariance(cov, prevPose, velocity, dt);
-            prevPose = prevPose.compose(relativeTransform);
-            history.put(t, new KalmanState(prevPose, velocity, entry.getValue().relativeTransform, cov));
-            prevTime = t;
+            KalmanState state = entry.getValue();
+            state.pose = prev.pose.compose(state.relativeTransform);
+            state.covariance = updateCovariance(
+                    prev.covariance, prev.pose, state.pose, state.velocity, (entry.getKey() - prevTime) / 1e9);
+            for (Measurement m : state.measurements) correct(state, m);
+            prevTime = entry.getKey();
+            prev = state;
         }
 
-        motionState = MotionState.ofVelocity(history.lastEntry().getValue().pose, motionState.velocity());
-        P = history.lastEntry().getValue().covariance;
+        motionState = MotionState.ofVelocity(prev.pose, motionState.velocity());
+        P = prev.covariance;
+    }
+
+    /**
+     * Kalman correction of a state by a measurement taken at the same time. NaN axes are ignored.
+     */
+    private static void correct(KalmanState state, Measurement measurement) {
+        Pose prior = state.pose;
+        Pose z = measurement.pose;
+        Matrix Pm = state.covariance;
+
+        boolean measX = !Double.isNaN(z.x());
+        boolean measY = !Double.isNaN(z.y());
+        boolean measH = !Double.isNaN(z.heading());
+
+        // Measurement residual y = z - x
+        Vector innovation = new Vector(
+                measX ? z.x() - prior.x() : 0,
+                measY ? z.y() - prior.y() : 0,
+                measH ? Angle.normalizeSigned(z.heading() - prior.heading()) : 0);
+
+        // Measurement mask M
+        Matrix M = Matrix.diag(measX ? 1 : 0, measY ? 1 : 0, measH ? 1 : 0);
+        Matrix I = Matrix.identity(3);
+
+        // Innovation covariance over the measured axes only: S = M(P + R)M + (I - M)
+        Matrix S = M.times(Pm.plus(measurement.R)).times(M).plus(I.minus(M));
+
+        // Gain K = P * M * S^(-1)
+        Matrix K = Pm.times(M).times(S.invert());
+
+        Vector Ky = K.times(innovation);
+        state.pose = new Pose(prior.x() + Ky.get(0), prior.y() + Ky.get(1), prior.heading() + Ky.get(2));
+
+        // Joseph-form covariance update
+        Matrix IK = I.minus(K);
+        state.covariance = IK.times(Pm)
+                .times(IK.transpose())
+                .plus(K.times(measurement.R).times(K.transpose()))
+                .clampDiagonals(EPSILON);
     }
 
     private KalmanState interpolate(long timestamp) {
@@ -264,12 +268,15 @@ public class FusionLocalizer implements Localizer {
         Velocity lowerVel = lower.velocity;
         Velocity upperVel = upper.velocity;
         Velocity interpolVel = lowerVel.plus(upperVel.minus(lowerVel).scale(ratio));
-        Pose interpolPose = Pose.interpolate(lower.pose, upper.pose, ratio);
 
         Pose toMeasurement = interpolateTransform(Pose.zero(), upper.relativeTransform, ratio);
         Pose remainder = toMeasurement.invert().compose(upper.relativeTransform);
 
-        KalmanState result = new KalmanState(interpolPose, interpolVel, toMeasurement, lower.covariance);
+        Pose interpolPose = lower.pose.compose(toMeasurement);
+        Matrix interpolCov = updateCovariance(
+                lower.covariance, lower.pose, interpolPose, interpolVel, (timestamp - lowerKey) / 1e9);
+
+        KalmanState result = new KalmanState(interpolPose, interpolVel, toMeasurement, interpolCov);
         result.remainderTransform = remainder;
         result.upperKey = upperKey;
         return result;
@@ -284,7 +291,7 @@ public class FusionLocalizer implements Localizer {
     public void setStartPose(Pose setStart) {
         deadReckoning.setPose(setStart);
         history.clear();
-        history.put(0L, new KalmanState(setStart, Velocity.zero(), setStart, P));
+        history.put(System.nanoTime(), new KalmanState(setStart, Velocity.zero(), setStart, P));
         motionState = MotionState.ofVelocity(setStart, motionState.velocity());
         currentRawPose = setStart;
     }
