@@ -76,7 +76,6 @@ public class Follower {
                     } else {
                         stop();
                     }
-                    pathTracker = null;
                     break;
                 }
 
