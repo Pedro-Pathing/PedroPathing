@@ -33,6 +33,19 @@ public class Foresight implements Algorithm {
     private final Timer timer = new Timer();
     private boolean resetTimer = true;
     private double headingError, translationalError, targetVelocity;
+    private boolean timedOut;
+    private boolean settled;
+
+    @Override
+    public boolean timedOut() {
+        return timedOut;
+    }
+
+    @Override
+    public boolean settled() {
+        return settled;
+    }
+
     private boolean busy = false;
     private boolean isBraking = false;
 
@@ -227,8 +240,11 @@ public class Foresight implements Algorithm {
             closestNormal = closestTangent;
         }
 
-        if (busy && timeoutCondition() || (headingCondition() && translationalCondition() && velocityCondition()))
-            busy = false;
+        if (busy) {
+            settled = headingCondition() && translationalCondition() && velocityCondition();
+            timedOut = !settled && timeoutCondition();
+            if (settled || timedOut) busy = false;
+        }
 
         if (useScaling) {
             double translationalScale = config.holdPointTranslationalScaling.get();
@@ -483,6 +499,8 @@ public class Foresight implements Algorithm {
     public void reset() {
         timer.reset();
         resetTimer = true;
+        settled = false;
+        timedOut = false;
         busy = true;
         closestT = 0.0;
         projectedClosestT = 0.0;
