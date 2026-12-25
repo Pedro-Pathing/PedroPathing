@@ -111,13 +111,31 @@ public class ForesightPowerAllocator {
         Vector2D robotFrameDrivePower =
                 fieldRelativeDrivePower.rotate(-state.pose().heading());
 
-        double forward =
-                Control.clampBrakingPower(robotFrameDrivePower.x(), state.twist().vx, config.maxBrakingPower.get());
+        double forward = Control.clampBrakingPower(
+                robotFrameDrivePower.x(),
+                state.twist().vx,
+                config.maxBrakingPower.get(),
+                config.maxAchievableForwardVelocity.get(),
+                config.brakingPowerScale.get()
+        );
 
-        double strafe =
-                Control.clampBrakingPower(robotFrameDrivePower.y(), state.twist().vy, config.maxBrakingPower.get());
+        double strafe = Control.clampBrakingPower(
+                robotFrameDrivePower.y(),
+                state.twist().vy,
+                config.maxBrakingPower.get(),
+                config.maxAchievableStrafeVelocity.get(),
+                config.brakingPowerScale.get()
+        );
 
-        return new DrivePowers(forward, strafe, headingPower);
+        double turn = Control.clampBrakingPower(
+                headingPower,
+                state.twist().omega,
+                config.maxBrakingPower.get(),
+                config.maxAchievableHeadingVelocity.get(),
+                config.brakingPowerScale.get()
+        );
+
+        return new DrivePowers(forward, strafe, turn);
     }
 
     public double maxScaling(
