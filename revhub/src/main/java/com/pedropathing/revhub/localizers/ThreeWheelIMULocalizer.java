@@ -60,10 +60,8 @@ public class ThreeWheelIMULocalizer implements Localizer {
     }
 
     public void setPose(Pose setPose) {
+        reset();
         this.pose = setPose;
-        leftEncoder.reset();
-        rightEncoder.reset();
-        strafeEncoder.reset();
 
         if (motionState != null) {
             motionState = motionState.withPose(setPose);
