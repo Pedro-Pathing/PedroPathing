@@ -21,7 +21,7 @@ public class TwoWheelLocalizer implements Localizer {
     private final double yPodOffset;
 
     private MotionState motionState;
-    private Pose pose = Pose.zero();
+    private Pose pose;
 
     private final Timer timer;
     private double previousIMUOrientation;
@@ -42,16 +42,13 @@ public class TwoWheelLocalizer implements Localizer {
         this.yPodEncoder.setDirection(config.yPodDirection.get());
 
         this.timer = new Timer();
-        this.previousIMUOrientation = Angle.normalize(imu.getHeading());
 
-        this.motionState = MotionState.ofVelocity(pose, Velocity.zero());
-        update();
+        reset();
     }
 
     public void setPose(Pose setPose) {
+        reset();
         this.pose = setPose;
-        xPodEncoder.reset();
-        yPodEncoder.reset();
 
         if (motionState != null) {
             motionState = motionState.withPose(setPose);
@@ -128,5 +125,6 @@ public class TwoWheelLocalizer implements Localizer {
         yPodEncoder.reset();
         pose = Pose.zero();
         previousIMUOrientation = Angle.normalize(imu.getHeading());
+        motionState = MotionState.ofVelocity(pose, Velocity.zero());
     }
 }
