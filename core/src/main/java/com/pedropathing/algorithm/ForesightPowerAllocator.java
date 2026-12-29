@@ -7,7 +7,9 @@ package com.pedropathing.algorithm;
 import com.pedropathing.drivetrain.DrivePowers;
 import com.pedropathing.drivetrain.Drivetrain;
 import com.pedropathing.localization.MotionState;
+import com.pedropathing.math.Pose;
 import com.pedropathing.math.Vector2D;
+import com.pedropathing.utils.Angle;
 import com.pedropathing.utils.Control;
 import com.pedropathing.utils.Pair;
 import java.util.Arrays;
@@ -37,7 +39,8 @@ public class ForesightPowerAllocator {
             Vector2D driveVector,
             double headingPower,
             double translationalError,
-            double headingError) {
+            double headingError,
+            Pose target) {
         this.normalFeedforwardVector = normalFeedforwardVector;
         this.headingFeedforward = headingFeedforward;
         this.translationalVector = translationalVector;
@@ -73,12 +76,12 @@ public class ForesightPowerAllocator {
                     Pair.of(Vector2D.polar(headingPower, state.pose().heading()), true));
         }
 
-        Pair<Vector2D, Double> clamped = clampPowers(drivetrain, vectors, state);
-        return getDrivePowers(clamped.first(), state, clamped.second());
+        Pair<Vector2D, Double> clamped = clampPowers(drivetrain, vectors, state, target);
+        return getDrivePowers(clamped.first(), state, clamped.second(), target);
     }
 
     private Pair<Vector2D, Double> clampPowers(
-            Drivetrain drivetrain, List<Pair<Vector2D, Boolean>> powers, MotionState state) {
+            Drivetrain drivetrain, List<Pair<Vector2D, Boolean>> powers, MotionState state, Pose target) {
         Vector2D pathing = Vector2D.zero();
         double heading = 0.0;
 
@@ -91,13 +94,13 @@ public class ForesightPowerAllocator {
                 double deltaHeading =
                         headingVector.dot(Vector2D.polar(1.0, state.pose().heading()));
 
-                double scalingFactor = maxScaling(pathing, heading, Vector2D.zero(), deltaHeading, state, drivetrain);
+                double scalingFactor = maxScaling(pathing, heading, Vector2D.zero(), deltaHeading, state, drivetrain, target);
 
                 heading += scalingFactor * deltaHeading;
             } else {
                 Vector2D vector = power.first();
 
-                double scalingFactor = maxScaling(pathing, heading, vector, 0.0, state, drivetrain);
+                double scalingFactor = maxScaling(pathing, heading, vector, 0.0, state, drivetrain, target);
 
                 Vector2D scaled = vector.times(scalingFactor);
                 pathing = pathing.plus(scaled);
@@ -107,33 +110,25 @@ public class ForesightPowerAllocator {
         return Pair.of(pathing, heading);
     }
 
-    public DrivePowers getDrivePowers(Vector2D fieldRelativeDrivePower, MotionState state, double headingPower) {
+    public DrivePowers getDrivePowers(Vector2D fieldRelativeDrivePower, MotionState state, double headingPower, Pose target) {
+        Vector2D displacement = target.toVector2D().minus(state.pose().toVector2D());
+        Vector2D robotDisplacement = displacement.rotate(-state.pose().heading());
+
         Vector2D robotFrameDrivePower =
                 fieldRelativeDrivePower.rotate(-state.pose().heading());
 
-        double forward = Control.clampBrakingPower(
-                robotFrameDrivePower.x(),
-                state.twist().vx,
-                config.maxBrakingPower.get(),
-                config.maxAchievableForwardVelocity.get(),
-                config.brakingPowerScale.get()
-        );
+        boolean forwardTowardsTarget = robotDisplacement.x() * state.twist().vx > 0;
+        boolean strafeTowardsTarget = robotDisplacement.y() * state.twist().vy > 0;
+        boolean turnTowardsTarget = Angle.normalizeSigned(target.heading() - state.pose().heading()) * state.twist().omega > 0;
 
-        double strafe = Control.clampBrakingPower(
-                robotFrameDrivePower.y(),
-                state.twist().vy,
-                config.maxBrakingPower.get(),
-                config.maxAchievableStrafeVelocity.get(),
-                config.brakingPowerScale.get()
-        );
+        double forward = forwardTowardsTarget ?
+                Control.clampBrakingPower(robotFrameDrivePower.x(), state.twist().vx, config.maxBrakingPower.get()) : robotFrameDrivePower.x();
 
-        double turn = Control.clampBrakingPower(
-                headingPower,
-                state.twist().omega,
-                config.maxBrakingPower.get(),
-                config.maxAchievableHeadingVelocity.get(),
-                config.brakingPowerScale.get()
-        );
+        double strafe = strafeTowardsTarget ?
+                Control.clampBrakingPower(robotFrameDrivePower.y(), state.twist().vy, config.maxBrakingPower.get()) : robotFrameDrivePower.y();
+
+        double turn = turnTowardsTarget ?
+                Control.clampBrakingPower(headingPower, state.twist().omega, config.maxBrakingPower.get()) : headingPower;
 
         return new DrivePowers(forward, strafe, turn);
     }
@@ -144,9 +139,10 @@ public class ForesightPowerAllocator {
             Vector2D deltaTranslation,
             double deltaHeading,
             MotionState state,
-            Drivetrain drivetrain) {
-        DrivePowers current = getDrivePowers(translation, state, heading);
-        DrivePowers delta = getDrivePowers(deltaTranslation, state, deltaHeading);
+            Drivetrain drivetrain,
+            Pose target) {
+        DrivePowers current = getDrivePowers(translation, state, heading, target);
+        DrivePowers delta = getDrivePowers(deltaTranslation, state, deltaHeading, target);
 
         return drivetrain.maxScaling(current, delta);
     }
