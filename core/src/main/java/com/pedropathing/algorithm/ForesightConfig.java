@@ -38,11 +38,6 @@ public final class ForesightConfig {
     public final ConfigVar<Double> maxBrakingPower = ConfigVar.of(0.2, positive());
 
     /**
-     * How fast it allows more braking power. Increasing gives more braking power to higher velocity, decreasing limits braking power faster.
-     */
-    public final ConfigVar<Double> brakingPowerScale = ConfigVar.of(1.0, positive());
-
-    /**
      * Limits how fast the robot can speed up in unit/s^2.
      */
     public final ConfigVar<Double> maxAccelerationConstraint = ConfigVar.of(Constraint.NONE, positive());
