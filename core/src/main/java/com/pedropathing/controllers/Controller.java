@@ -20,6 +20,14 @@ public interface Controller {
         return calculate(0, error);
     }
 
+    default Controller withDeadZone(Supplier<Double> deadZone) {
+        return (target, error) -> Math.abs(error) > deadZone.get() ? this.calculate(target, error) : 0;
+    }
+
+    default Controller withDeadZone(double deadZone) {
+        return withDeadZone(() -> deadZone);
+    }
+
     default void reset() {}
 
     /**
