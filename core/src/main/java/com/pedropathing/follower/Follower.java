@@ -8,6 +8,7 @@ import com.pedropathing.algorithm.Algorithm;
 import com.pedropathing.config.ConfigVar;
 import com.pedropathing.drivetrain.DrivePowers;
 import com.pedropathing.drivetrain.Drivetrain;
+import com.pedropathing.follower.PathResult.EndReason;
 import com.pedropathing.localization.Localizer;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Twist;
@@ -36,6 +37,26 @@ public class Follower {
     private boolean useHoldScaling;
     private final List<Consumer<FollowerLog>> loggers = new ArrayList<>();
     private FollowerLog debug;
+    private PathResult lastResult;
+    private Pose pendingTarget;
+    private long startedAt;
+
+    /** Null before the first result and while a new path is active. */
+    public PathResult lastResult() {
+        return lastResult;
+    }
+
+    private void finish(EndReason reason) {
+        if (pendingTarget == null) return;
+        lastResult = new PathResult(reason, pendingTarget, pose(), (System.nanoTime() - startedAt) / 1e9);
+        pendingTarget = null;
+    }
+
+    /** Explicit abort for an external stall detector. Same drive behavior as stop(). */
+    public void stopAsStuck() {
+        finish(EndReason.STUCK);
+        stop();
+    }
 
     public Follower(Localizer localizer, Drivetrain drivetrain, Algorithm algorithm) {
         this.localizer = localizer;
@@ -72,8 +93,13 @@ public class Follower {
             case FOLLOW: {
                 if (pathTracker.done()) {
                     if (holdEnd.get()) {
-                        hold(pathTracker.endPose());
+                        // Preserve the same diagnostic session through automatic hold.
+                        holdPose = pathTracker.endPose();
+                        pathTracker.release();
+                        useHoldScaling = false;
+                        mode = Mode.HOLD;
                     } else {
+                        finish(EndReason.PATH_END);
                         stop();
                     }
                     pathTracker = null;
@@ -88,6 +114,11 @@ public class Follower {
                 DrivePowers powers =
                         algorithm.calculateHold(drivetrain, holdPose, localizer.state(), useHoldScaling, deltaTime);
                 drivetrain.drive(powers, false);
+                if (pendingTarget != null && !algorithm.isBusy()) {
+                    if (algorithm.timedOut()) finish(EndReason.TIMEOUT);
+                    else if (algorithm.settled()) finish(EndReason.SUCCESS);
+                    else finish(EndReason.UNVERIFIED);
+                }
                 break;
             }
             case MANUAL: {
@@ -118,6 +149,12 @@ public class Follower {
         Map<String, Object> map = new HashMap<>();
 
         map.put("mode", mode);
+        if (lastResult != null) {
+            map.put("endReason", lastResult.endReason());
+            map.put("positionError", lastResult.positionError());
+            map.put("headingErrorRad", lastResult.headingError());
+            map.put("executionSeconds", lastResult.executionTime());
+        }
 
         if (mode == Mode.FOLLOW || mode == Mode.HOLD) {
             map.put("isBusy", isBusy());
@@ -129,6 +166,8 @@ public class Follower {
     }
 
     private void clearState() {
+        finish(EndReason.CANCELLED);
+        debug = null;
         if (pathTracker != null) pathTracker.release();
         pathTracker = null;
         holdPose = null;
@@ -141,6 +180,9 @@ public class Follower {
         mode = Mode.FOLLOW;
         pathTracker = new PathTracker(path);
         algorithm.reset();
+        lastResult = null;
+        pendingTarget = pathTracker.endPose();
+        startedAt = System.nanoTime();
     }
 
     public void hold(Pose pose) {
