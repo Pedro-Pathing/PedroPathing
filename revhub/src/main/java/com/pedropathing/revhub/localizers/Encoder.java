@@ -45,10 +45,8 @@ public class Encoder {
      * This resets the Encoder's position and the current and previous position in the code.
      */
     public void reset() {
-        motor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         previousPosition = motor.getCurrentPosition();
-        currentPosition = motor.getCurrentPosition();
-        motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        currentPosition = previousPosition;
     }
 
     /**

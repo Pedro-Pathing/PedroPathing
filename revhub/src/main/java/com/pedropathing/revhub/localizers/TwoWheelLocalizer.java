@@ -25,6 +25,7 @@ public class TwoWheelLocalizer implements Localizer {
 
     private final Timer timer;
     private double previousIMUOrientation;
+    private boolean invalidHeading;
 
     public TwoWheelLocalizer(HardwareMap map, TwoWheelConfig config) {
         this.forwardTicksToInches = config.forwardTicksToInches.get();
@@ -34,6 +35,7 @@ public class TwoWheelLocalizer implements Localizer {
 
         this.imu = config.imu.get();
         this.imu.initialize(map, config.imuName.get());
+        imu.resetYaw();
 
         this.xPodEncoder = new Encoder(map.get(DcMotorEx.class, config.xPodName.get()));
         this.yPodEncoder = new Encoder(map.get(DcMotorEx.class, config.yPodName.get()));
@@ -66,6 +68,10 @@ public class TwoWheelLocalizer implements Localizer {
         yPodEncoder.update();
 
         double currentIMUOrientation = Angle.normalize(imu.getHeading());
+        if (invalidHeading) {
+            previousIMUOrientation = currentIMUOrientation;
+            invalidHeading = false;
+        }
         double deltaRadians = Angle.turnDirection(previousIMUOrientation, currentIMUOrientation)
                 * Angle.smallestDifference(currentIMUOrientation, previousIMUOrientation);
         previousIMUOrientation = currentIMUOrientation;
@@ -120,11 +126,11 @@ public class TwoWheelLocalizer implements Localizer {
     }
 
     public void reset() {
-        imu.resetYaw();
-        xPodEncoder.reset();
+        timer.reset();
         yPodEncoder.reset();
+        xPodEncoder.reset();
         pose = Pose.zero();
-        previousIMUOrientation = Angle.normalize(imu.getHeading());
+        invalidHeading = true;
         motionState = MotionState.ofVelocity(pose, Velocity.zero());
     }
 }
